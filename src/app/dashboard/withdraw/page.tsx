@@ -26,6 +26,7 @@ import {
   BookUser,
   Check,
   StickyNote,
+  ShieldCheck,
 } from 'lucide-react'
 
 interface SavedAddress {
@@ -95,6 +96,21 @@ function WithdrawPageInner() {
     Array<{ address: string }>
   >([])
 
+  // Safe Send: address risk check (scam / unknown / not-saved).
+  const [addressCheck, setAddressCheck] = useState<{
+    scam: boolean
+    known: boolean
+    hasActivity: boolean
+    warning: string | null
+  } | null>(null)
+  const [checking, setChecking] = useState(false)
+
+  // Save & confirm modal (opened when Safe Send requires saving a new
+  // address). saveLabel is shared with the saved-addresses form above.
+  const [saveOpen, setSaveOpen] = useState(false)
+  const [saveError, setSaveError] = useState('')
+  const [saveSending, setSaveSending] = useState(false)
+
   const balance = coinData?.balance ?? 0
 
   useEffect(() => {
@@ -145,6 +161,46 @@ function WithdrawPageInner() {
     }
     loadSavedForVerify()
   }, [getAccessToken])
+
+  // Safe Send: risk-check the recipient address (scam pattern + on-chain
+  // activity + whether it's a saved contact) whenever it changes. Debounced
+  // so we don't hammer the API on every keystroke.
+  useEffect(() => {
+    const addr = to.trim()
+    if (!addr) {
+      setAddressCheck(null)
+      setChecking(false)
+      return
+    }
+    setChecking(true)
+    let cancelled = false
+    const timer = setTimeout(async () => {
+      const token = await getAccessToken()
+      if (!token) return
+      try {
+        const res = await fetch('/api/wallet/address-check', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${token}`,
+          },
+          body: JSON.stringify({ to: addr, coin }),
+        })
+        if (res.ok) {
+          const payload = await res.json()
+          if (!cancelled) setAddressCheck(payload)
+        }
+      } catch {
+        // ignore — keep last check
+      } finally {
+        if (!cancelled) setChecking(false)
+      }
+    }, 600)
+    return () => {
+      cancelled = true
+      clearTimeout(timer)
+    }
+  }, [to, coin, getAccessToken])
 
   // Fetch the current coin's USD price so USD entry can be converted.
   useEffect(() => {
@@ -258,9 +314,12 @@ function WithdrawPageInner() {
   // Address verification: warn if the recipient isn't a saved contact.
   const isKnown =
     savedAddresses.some((a) => a.address.toLowerCase() === to.trim().toLowerCase()) ||
+    (addressCheck?.known ?? false) ||
     to.trim() === coinData?.address
   const showVerifyWarning =
     to.trim().length > 0 && savedAddresses.length > 0 && !isKnown
+  const isScam = addressCheck?.scam ?? false
+  const unknownAddress = addressCheck?.warning ?? null
 
   const validate = () => {
     setFormError('')
@@ -325,6 +384,28 @@ function WithdrawPageInner() {
       })
       const payload = await res.json().catch(() => ({}))
       if (!res.ok) {
+        // Safe Send enforcement codes: route to the right UI flow.
+        if (payload.code === 'ADDRESS_NOT_SAVED') {
+          // Open the Save & confirm modal so the user can whitelist the
+          // recipient before the send is allowed. Remember the intended
+          // name so we can retry after saving.
+          setSaveLabel(name.trim() || '')
+          setSaveError('')
+          setSaveOpen(true)
+          setConfirmOpen(false)
+          setConfirmSending(false)
+          return
+        }
+        if (payload.code === 'ADDRESS_COOLDOWN') {
+          const hrs = payload.remainingHours ?? 'the cooling'
+          setFormError(
+            payload.error ||
+              `This address is in a ${hrs}h cooling period before its first send.`
+          )
+          setConfirmOpen(false)
+          setConfirmSending(false)
+          return
+        }
         setFormError(payload.error || 'Withdrawal failed')
         setConfirmOpen(false)
         setConfirmSending(false)
@@ -344,15 +425,87 @@ function WithdrawPageInner() {
         title: `${unit} sent`,
         message: `${sent.toFixed(8)} ${unit} sent to ${to.trim().slice(0, 12)}…`,
       })
-    } catch {
-      setFormError('Network error — withdrawal could not be submitted')
-      setConfirmOpen(false)
-    } finally {
-      setConfirmSending(false)
+      } catch {
+        setFormError('Network error — withdrawal could not be submitted')
+        setConfirmOpen(false)
+      } finally {
+        setConfirmSending(false)
+      }
     }
-  }
 
-  if (loading) return <DashboardLoading />
+    // Save & confirm: called from the Safe Send modal. Saves the recipient
+    // to Contacts, then retries the send (which now passes the whitelist
+    // check). Reuses the same confirmSend flow.
+    const handleSaveAndConfirm = async () => {
+      const token = await getAccessToken()
+      if (!token) return
+      setSaveSending(true)
+      setSaveError('')
+      const label = saveLabel.trim() || 'New contact'
+      try {
+        const res = await fetch('/api/wallet/saved-addresses', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${token}`,
+          },
+          body: JSON.stringify({ label, address: to.trim(), coin }),
+        })
+        if (!res.ok) {
+          const err = await res.json().catch(() => ({}))
+          setSaveError(err.error || 'Could not save address')
+          setSaveSending(false)
+          return
+        }
+        // Refresh the saved list, close modal, and retry the send.
+        const payload = await res.json()
+        setSaved((prev) => [payload.address, ...prev])
+        setSaveOpen(false)
+        setConfirmSending(true)
+        setFormError('')
+        const amt = getLtcAmount()
+        const sendRes = await fetch('/api/wallet/send', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${token}`,
+          },
+          body: JSON.stringify({
+            to: to.trim(),
+            amount: amt,
+            coin,
+            feeTier,
+            name: name.trim() || undefined,
+            note: note.trim() || undefined,
+          }),
+        })
+        const sendPayload = await sendRes.json().catch(() => ({}))
+        if (!sendRes.ok) {
+          setFormError(sendPayload.error || 'Withdrawal failed')
+          setConfirmSending(false)
+          return
+        }
+        setConfirmSending(false)
+        const sent = Number(sendPayload.sentAmount ?? amt)
+        setReceipt({
+          amount: sent,
+          address: to.trim(),
+          txHash: sendPayload.txid || '',
+          explorer: sendPayload.explorer || '',
+        })
+        toast(`${sent.toFixed(8)} ${unit} sent successfully`)
+        pushNotification({
+          type: 'send',
+          title: `${unit} sent`,
+          message: `${sent.toFixed(8)} ${unit} sent to ${to.trim().slice(0, 12)}…`,
+        })
+      } catch {
+        setSaveError('Network error — could not save address')
+        setSaveSending(false)
+      }
+    }
+
+    if (loading) return <DashboardLoading />
 
   return (
     <DashboardPageShell>
@@ -472,6 +625,32 @@ function WithdrawPageInner() {
                     <AlertCircle size={11} className="flex-shrink-0" />
                     This address isn't in your Contacts. Double-check it before
                     sending — a wrong address can't be recovered.
+                  </p>
+                )}
+                {isScam && (
+                  <p className="text-xs text-red-400/90 mt-1.5 flex items-start gap-1 leading-relaxed">
+                    <AlertCircle
+                      size={11}
+                      className="flex-shrink-0 mt-0.5"
+                    />
+                    {addressCheck?.scam
+                      ? 'Blocked: ' + addressCheck.scam
+                      : 'Scam pattern detected. Do not send to this address.'}
+                  </p>
+                )}
+                {unknownAddress && (
+                  <p className="text-xs text-amber-400/90 mt-1.5 flex items-start gap-1 leading-relaxed">
+                    <AlertCircle
+                      size={11}
+                      className="flex-shrink-0 mt-0.5"
+                    />
+                    {unknownAddress}
+                  </p>
+                )}
+                {checking && !isScam && !unknownAddress && (
+                  <p className="text-xs text-white/30 mt-1.5 flex items-center gap-1">
+                    <Loader2 size={11} className="animate-spin" />
+                    Checking address safety…
                   </p>
                 )}
                 {to.trim().length > 0 && (
@@ -789,6 +968,92 @@ function WithdrawPageInner() {
                     <>
                       <Check size={16} className="mr-2" />
                       Confirm & Send
+                    </>
+                  )}
+                </Button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Safe Send: Save & confirm modal (new recipient whitelisting) */}
+      {saveOpen && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/70 backdrop-blur-sm"
+          onClick={() => !saveSending && setSaveOpen(false)}
+        >
+          <div
+            className="glass-panel p-8 max-w-md w-full relative overflow-hidden"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="absolute -top-16 left-1/2 -translate-x-1/2 w-48 h-48 rounded-full bg-emerald-500/10 blur-3xl pointer-events-none" />
+            <div className="relative z-10 space-y-5">
+              <div className="flex items-center gap-2">
+                <div className="w-10 h-10 rounded-xl bg-emerald-500/10 border border-emerald-500/20 flex items-center justify-center">
+                  <ShieldCheck size={20} className="text-emerald-400" />
+                </div>
+                <h2 className="text-lg font-bold text-white">Save & Confirm Recipient</h2>
+              </div>
+
+              <div className="bg-amber-500/10 border border-amber-500/20 rounded-xl p-3">
+                <p className="text-xs text-amber-300 leading-relaxed flex items-start gap-1.5">
+                  <AlertCircle size={13} className="flex-shrink-0 mt-0.5" />
+                  Safe Send requires every new recipient to be saved to your
+                  Contacts before the first send. Double-check the address —
+                  a wrong address can't be recovered.
+                </p>
+              </div>
+
+              <div>
+                <label className="block text-[10px] text-white/40 uppercase tracking-wider mb-1.5">
+                  Recipient address
+                </label>
+                <div className="rounded-xl bg-white/5 border border-white/10 p-3 font-mono text-xs text-white/80 break-all">
+                  {to}
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-[10px] text-white/40 uppercase tracking-wider mb-1.5">
+                  Label (e.g. Exchange, Friend)
+                </label>
+                <Input
+                  placeholder="e.g. Binance, Alex…"
+                  value={saveLabel}
+                  onChange={(e) => setSaveLabel(e.target.value)}
+                  maxLength={60}
+                  autoFocus
+                />
+              </div>
+
+              {saveError && (
+                <p className="text-xs text-rose-300">{saveError}</p>
+              )}
+
+              <div className="flex gap-3">
+                <Button
+                  variant="outline"
+                  className="w-full"
+                  onClick={() => setSaveOpen(false)}
+                  disabled={saveSending}
+                >
+                  Cancel
+                </Button>
+                <Button
+                  className="w-full"
+                  onClick={handleSaveAndConfirm}
+                  disabled={saveSending}
+                >
+                  {saveSending ? (
+                    <>
+                      <Loader2 size={16} className="mr-2 animate-spin" />
+                      Saving…
+                    </>
+                  ) : (
+                    <>
+                      <ShieldCheck size={16} className="mr-2" />
+                      Save & Confirm
                     </>
                   )}
                 </Button>

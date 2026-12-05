@@ -103,11 +103,18 @@ create table if not exists public.app_settings (
   primary key (user_id, key)
 );
 
+-- Safe Send settings (stored in app_settings as key/value):
+--  - safe_send_enabled: 'true'/'false' (default 'true')
+--  - safe_send_cooldown_hours: integer hours before a newly-saved address's
+--    first send is allowed (default '24'; 0 = no delay)
+-- These are enforced server-side in /api/wallet/send.
+
 -- Indexes
 create index if not exists idx_transactions_wallet_id on public.transactions(wallet_id);
 create index if not exists idx_transactions_created_at on public.transactions(created_at desc);
 create index if not exists idx_transactions_tx_hash on public.transactions(tx_hash);
 create index if not exists idx_wallets_ltc_address on public.wallets(ltc_address);
+create index if not exists idx_saved_addresses_user on public.saved_addresses(user_id);
 
 -- Row Level Security (RLS)
 alter table public.profiles enable row level security;

@@ -15,6 +15,7 @@ import {
   SOL_FEE_LTC,
   isValidSolAddress,
 } from '@/lib/solana'
+import { isScamAddressPattern } from '@/lib/addressFormat'
 
 export async function POST(request: Request) {
   try {
@@ -163,6 +164,80 @@ export async function POST(request: Request) {
           },
           { status: 400 }
         )
+      }
+    }
+
+    // ---- Safe Send enforcement ---------------------------------------------
+    // Hard protections that prevent irrecoverable losses from typos, scam
+    // addresses, and impulsive sends to unverified recipients. All checks
+    // run server-side before any funds move.
+    if (settings['safe_send_enabled'] === 'true') {
+      // 1. Scam / burn-pattern hard block.
+      const scam = isScamAddressPattern(to)
+      if (scam) {
+        return NextResponse.json(
+          { error: `Blocked for safety: ${scam}` },
+          { status: 400 }
+        )
+      }
+
+      // 2. Self-send hard block — sending to your own wallet address is
+      //    almost always an error (and funds can be hard to recover).
+      const ownAddresses = [
+        wallet.ltc_address,
+        wallet.sol_address,
+      ].filter(Boolean) as string[]
+      if (ownAddresses.includes(to)) {
+        return NextResponse.json(
+          {
+            error:
+              'Blocked for safety: this is your own wallet address. Sending to yourself loses funds to network fees.',
+          },
+          { status: 400 }
+        )
+      }
+
+      // 3. Whitelist (Save & confirm): the recipient must be a saved
+      //    contact before the first send. The frontend opens a
+      //    "Save & confirm" modal on the ADDRESS_NOT_SAVED code.
+      const { data: savedAddr } = await supabase
+        .from('saved_addresses')
+        .select('id, created_at')
+        .eq('user_id', user.id)
+        .eq('address', to)
+        .maybeSingle()
+      if (!savedAddr) {
+        return NextResponse.json(
+          {
+            error: 'Safe Send is on — add this recipient to your Contacts first',
+            code: 'ADDRESS_NOT_SAVED',
+          },
+          { status: 400 }
+        )
+      }
+
+      // 4. New-address confirmation delay (cooling period). Addresses
+      //    saved less than the configured number of hours ago must wait
+      //    before the first send, unless the user explicitly confirms.
+      const cooldownHours = Math.max(
+        0,
+        Number(settings['safe_send_cooldown_hours']) || 24
+      )
+      if (cooldownHours > 0 && savedAddr.created_at) {
+        const savedAt = new Date(savedAddr.created_at).getTime()
+        const elapsedMs = Date.now() - savedAt
+        const cooldownMs = cooldownHours * 60 * 60 * 1000
+        if (elapsedMs < cooldownMs) {
+          const remainingHours = Math.ceil((cooldownMs - elapsedMs) / (60 * 60 * 1000))
+          return NextResponse.json(
+            {
+              error: `Safe Send cooling period: this address was saved recently and must wait ${remainingHours}h before the first send. You can remove the address and re-save it, or disable Safe Send in Settings.`,
+              code: 'ADDRESS_COOLDOWN',
+              remainingHours,
+            },
+            { status: 400 }
+          )
+        }
       }
     }
 
