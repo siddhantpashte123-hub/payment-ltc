@@ -94,17 +94,28 @@ export async function POST(request: Request) {
       .limit(1)
       .maybeSingle()
 
-    const counterparty = (intent?.counterparty_address as string) ?? null
+    const walletLtc = (wallet as { ltc_address: string }).ltc_address
+    const counterpartyRaw = (intent?.counterparty_address as string) ?? null
+    // The deposit intent's counterparty should be the SENDER. Older records
+    // (and the pre-fix form) stored the user's own RECEIVE address there —
+    // that is not a usable sender, so treat it as "no sender known".
+    const counterparty =
+      counterpartyRaw &&
+      counterpartyRaw.toLowerCase() !== walletLtc.toLowerCase()
+        ? counterpartyRaw
+        : null
 
     /**
      * Fee tolerance. With sender-address verification we can be generous
-     * (providers cut widely varying fees); without it we keep a tight
-     * tolerance so unrelated small transactions never get matched.
+     * (providers cut widely varying fees); without it we use a moderate
+     * tolerance — the candidate tx is fetched by the wallet's own address
+     * and must be a confirmed incoming payment, and we pick the closest
+     * match, so false positives are unlikely.
      */
     const tolerance =
       counterparty != null
         ? Math.max(0.01, amount * 0.5)
-        : Math.max(0.00000001, amount * 0.01)
+        : Math.max(0.01, amount * 0.25)
 
     let confirmed = false
     let balance = 0
