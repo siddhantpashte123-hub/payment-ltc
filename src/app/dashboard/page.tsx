@@ -130,8 +130,14 @@ export default function DashboardPage() {
     coinData && pricePerCoin ? coinData.balance * pricePerCoin : undefined
 
   // Totals from transactions for the selected coin.
+  // IMPORTANT: only COMPLETED transactions count. Pending deposit intents
+  // (created on the deposit page but not yet confirmed on-chain) must not
+  // inflate "Total Received" / "Net" — otherwise the user is shown money
+  // that never actually arrived. The on-chain balance is the real source
+  // of truth, and the activity list still shows pending rows with a badge.
   const coinTxs = (data?.transactions || []).filter((tx) => tx.coin === coin)
-  const totals = coinTxs.reduce(
+  const completedTxs = coinTxs.filter((tx) => tx.status === 'completed')
+  const totals = completedTxs.reduce(
     (acc, tx) => {
       if (tx.type === 'deposit') acc.received += tx.amount
       else acc.sent += tx.amount
