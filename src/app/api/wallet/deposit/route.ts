@@ -83,13 +83,19 @@ export async function POST(request: Request) {
     // Record the deposit as pending. The SoChain sync in /api/wallet GET
     // will credit the balance and add the confirmed tx once the real
     // on-chain payment arrives.
+    //
+    // NOTE: `address` here is the user's own RECEIVE address (prefilled in
+    // the form), not the sender. It must NOT be stored as
+    // counterparty_address — that field is the SENDER and is used to verify
+    // the on-chain transaction in deposit/check. Store it as null; the
+    // receive address is already the wallet's own address in the DB.
     const { error: insertError } = await supabase.from('transactions').insert({
       wallet_id: user.id,
       coin,
       type: 'deposit',
       amount_ltc: amount,
       status: 'pending',
-      counterparty_address: address,
+      counterparty_address: null,
       counterparty_name: name,
       created_at: now,
     })
