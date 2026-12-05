@@ -14,6 +14,15 @@ import { TransactionList } from '@/components/wallet/TransactionList'
 import { PricePanel } from '@/components/wallet/PricePanel'
 import { BigActionButton } from '@/components/wallet/BigActionButton'
 import { FiatToggle } from '@/components/wallet/FiatToggle'
+import {
+  PortfolioSummary,
+  PendingActivity,
+  PriceAlertChip,
+  NetworkFeeStatus,
+  QuickContacts,
+  BackupStatus,
+  Sparkline,
+} from '@/components/wallet/DashboardExtras'
 import { formatFiat, useFiatCurrency } from '@/lib/fiat'
 import { useNotifications } from '@/lib/notifications'
 import {
@@ -235,6 +244,35 @@ export default function DashboardPage() {
               unit={unit}
               pricePerCoin={pricePerCoin}
               fiatCurrency={currency}
+            />
+          </div>
+
+          {/* Info grid: portfolio, fee, pending, security, contacts */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4 mb-10">
+            <PortfolioSummary
+              ltcBalance={Number(data?.ltc?.balance ?? 0)}
+              solBalance={Number(data?.sol?.balance ?? 0)}
+              price={price}
+              currency={currency}
+            />
+            <NetworkFeeStatus coin={coin} />
+            <div className="space-y-3">
+              <PriceAlertChip
+                currentInr={price?.priceInr ?? 0}
+                targetInr={null}
+              />
+              <BackupStatus />
+            </div>
+            <QuickContacts coin={coin} />
+          </div>
+
+          {/* Pending activity (only if any pending exist) */}
+          <div className="mb-10">
+            <PendingActivity
+              txs={coinTxs}
+              unit={unit}
+              pricePerCoin={pricePerCoin}
+              currency={currency}
             />
           </div>
 

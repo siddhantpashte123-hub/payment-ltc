@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from 'react'
 import { TrendingUp, TrendingDown, Activity } from 'lucide-react'
+import { Sparkline } from '@/components/wallet/DashboardExtras'
 
 interface PriceData {
   priceInr: number
@@ -127,6 +128,16 @@ export function PricePanel({ coin = 'ltc' }: { coin?: 'ltc' | 'sol' }) {
             </div>
           </div>
         </div>
+
+        {/* 24h price trend sparkline */}
+        {active.history && active.history.length > 1 && (
+          <div className="mt-4">
+            <Sparkline
+              data={active.history}
+              positive={change >= 0}
+            />
+          </div>
+        )}
       </div>
     </div>
   )
