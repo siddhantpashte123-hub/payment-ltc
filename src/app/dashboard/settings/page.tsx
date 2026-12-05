@@ -16,6 +16,7 @@ import { copyText } from '@/lib/clipboard'
 import { FiatToggle } from '@/components/wallet/FiatToggle'
 import {
   Shield,
+  ShieldCheck,
   AlertCircle,
   Loader2,
   Check,
@@ -40,6 +41,8 @@ interface SettingsState {
   withdrawalLimitLtc: string
   withdrawalLimitSol: string
   whitelistOnly: boolean
+  safeSendEnabled: boolean
+  safeSendCooldownHours: string
 }
 
 export default function SettingsPage() {
@@ -59,6 +62,8 @@ function SettingsPageInner() {
     withdrawalLimitLtc: '',
     withdrawalLimitSol: '',
     whitelistOnly: false,
+    safeSendEnabled: true,
+    safeSendCooldownHours: '24',
   })
   const [saving, setSaving] = useState(false)
   const [loaded, setLoaded] = useState(false)
@@ -107,6 +112,9 @@ function SettingsPageInner() {
               withdrawalLimitLtc: settings['withdrawal_limit:ltc'] ?? '',
               withdrawalLimitSol: settings['withdrawal_limit:sol'] ?? '',
               whitelistOnly: settings['whitelist_only'] === 'true',
+              safeSendEnabled: settings['safe_send_enabled'] !== 'false',
+              safeSendCooldownHours:
+                settings['safe_send_cooldown_hours'] ?? '24',
             })
             setLoaded(true)
           }
@@ -131,6 +139,11 @@ function SettingsPageInner() {
         { key: 'withdrawal_limit:ltc', value: next.withdrawalLimitLtc },
         { key: 'withdrawal_limit:sol', value: next.withdrawalLimitSol },
         { key: 'whitelist_only', value: next.whitelistOnly ? 'true' : 'false' },
+        { key: 'safe_send_enabled', value: next.safeSendEnabled ? 'true' : 'false' },
+        {
+          key: 'safe_send_cooldown_hours',
+          value: next.safeSendCooldownHours || '24',
+        },
       ]
       for (const entry of entries) {
         await fetch('/api/wallet/settings', {
@@ -278,6 +291,69 @@ function SettingsPageInner() {
               />
             </button>
           </div>
+        </div>
+
+        {/* Safe Send */}
+        <div className="glass-panel p-6 md:p-7 space-y-5">
+          <div className="flex items-center gap-2">
+            <ShieldCheck size={18} className="text-emerald-400" />
+            <h2 className="text-sm font-semibold text-white uppercase tracking-wider">
+              Safe Send
+            </h2>
+          </div>
+          <div className="flex items-start justify-between gap-4">
+            <div>
+              <p className="text-sm text-white font-medium">
+                Require contacts + cooling period
+              </p>
+              <p className="text-xs text-white/40 mt-1">
+                Blocks scam addresses, your own address, and first sends to
+                newly-saved contacts until a cooling period passes. The
+                strongest protection against lost funds.
+              </p>
+            </div>
+            <button
+              type="button"
+              role="switch"
+              aria-checked={limits.safeSendEnabled}
+              onClick={() => save({ safeSendEnabled: !limits.safeSendEnabled })}
+              disabled={!loaded || saving}
+              className={`relative inline-flex h-6 w-11 flex-shrink-0 items-center rounded-full transition-colors ${
+                limits.safeSendEnabled ? 'bg-emerald-500' : 'bg-white/15'
+              }`}
+            >
+              <span
+                className={`inline-block h-5 w-5 transform rounded-full bg-white transition-transform ${
+                  limits.safeSendEnabled ? 'translate-x-5' : 'translate-x-0.5'
+                }`}
+              />
+            </button>
+          </div>
+          {limits.safeSendEnabled && (
+            <div>
+              <label className="block text-xs font-medium text-white/50 mb-1.5">
+                Cooling period before first send (hours)
+              </label>
+              <Input
+                type="number"
+                min="0"
+                step="1"
+                value={limits.safeSendCooldownHours}
+                onChange={(e) =>
+                  setLimits((l) => ({
+                    ...l,
+                    safeSendCooldownHours: e.target.value,
+                  }))
+                }
+                disabled={!loaded}
+                className="font-mono max-w-[160px]"
+              />
+              <p className="text-xs text-white/40 mt-1.5">
+                Set to 0 for no delay. Newly-saved addresses wait this long
+                before their first send is allowed.
+              </p>
+            </div>
+          )}
         </div>
 
         {/* Notification preferences */}

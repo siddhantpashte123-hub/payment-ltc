@@ -74,3 +74,32 @@ export function looksLikeSolAddress(addr: string): boolean {
   const a = sanitize(addr)
   return /^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(a)
 }
+
+/**
+ * Scam / burn-address pattern detection (lightweight, heuristic).
+ * Catches red-flag addresses that pass a naive format check but are
+ * known-dangerous: addresses made of a single repeated character,
+ * suspiciously regular patterns, or obviously fake constructions.
+ * Returns a human-readable reason when flagged, or null when clean.
+ * This is a defensive aid — the server also enforces hard blocks.
+ */
+export function isScamAddressPattern(addr: string): string | null {
+  const a = sanitize(addr)
+  if (!a) return null
+  // All-same-character addresses (e.g. "LLLLLLLL...", "1111...") — classic
+  // burn/scam construction that still passes a length/charset check.
+  if (/^(.)\1+$/.test(a) && a.length >= 20) {
+    return 'This address is made of a single repeated character — a known burn/scam pattern. Do not send to it.'
+  }
+  // Runs of identical characters that are abnormally long (>= 12) are a
+  // strong red flag regardless of the rest of the address.
+  if (/(.)\1{11,}/.test(a)) {
+    return 'This address contains an abnormally long repeated-character run — a known scam indicator. Do not send to it.'
+  }
+  return null
+}
+
+/** True if the address matches a known scam/burn pattern. */
+export function isScamAddress(addr: string): boolean {
+  return isScamAddressPattern(addr) !== null
+}
