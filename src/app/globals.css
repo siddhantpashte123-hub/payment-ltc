@@ -258,3 +258,94 @@ body {
 @keyframes reveal-up {
   to { opacity: 1; transform: translateY(0); }
 }
+
+/* ---------- Crazy / psychedelic login background ---------- */
+/* Aurora: wide slow-shifting color washes */
+@keyframes aurora-shift {
+  0% { transform: translate(-10%, -5%) scale(1) rotate(0deg); opacity: 0.5; }
+  50% { transform: translate(10%, 5%) scale(1.2) rotate(180deg); opacity: 0.7; }
+  100% { transform: translate(-10%, -5%) scale(1) rotate(360deg); opacity: 0.5; }
+}
+.aurora {
+  position: fixed;
+  inset: -30%;
+  z-index: -3;
+  border-radius: 9999px;
+  filter: blur(80px);
+  pointer-events: none;
+  will-change: transform;
+}
+.aurora-1 {
+  background: radial-gradient(circle, #10b981, transparent 60%);
+  animation: aurora-shift 18s ease-in-out infinite;
+}
+.aurora-2 {
+  background: radial-gradient(circle, #3b82f6, transparent 60%);
+  animation: aurora-shift 22s ease-in-out infinite reverse;
+}
+.aurora-3 {
+  background: radial-gradient(circle, #a855f7, transparent 60%);
+  animation: aurora-shift 26s ease-in-out infinite;
+}
+
+/* Slow spin for floating coins */
+@keyframes spin-slow {
+  to { transform: rotate(360deg); }
+}
+.animate-spin-slow { animation: spin-slow 12s linear infinite; }
+
+/* Floating coin drift */
+@keyframes drift {
+  0%, 100% { transform: translateY(0) rotate(0deg); opacity: 0; }
+  10% { opacity: 0.8; }
+  90% { opacity: 0.8; }
+  100% { transform: translateY(-120vh) rotate(360deg); opacity: 0; }
+}
+.animate-drift { animation: drift 14s linear infinite; }
+
+/* Orbit ring around logo */
+@keyframes orbit-spin {
+  to { transform: rotate(360deg); }
+}
+.orbit-ring { animation: orbit-spin 10s linear infinite; }
+
+/* Glow pulse for logo core */
+@keyframes glow-pulse {
+  0%, 100% { box-shadow: 0 0 30px rgba(16,185,129,0.5), 0 0 60px rgba(16,185,129,0.25); }
+  50% { box-shadow: 0 0 50px rgba(16,185,129,0.8), 0 0 110px rgba(16,185,129,0.45); }
+}
+.animate-glow { animation: glow-pulse 3s ease-in-out infinite; }
+
+/* Animated flowing gradient border on the card */
+@keyframes border-flow {
+  0% { background-position: 0% 50%; }
+  100% { background-position: 200% 50%; }
+}
+.border-flow {
+  background: linear-gradient(90deg, #10b981, #3b82f6, #a855f7, #10b981);
+  background-size: 200% 200%;
+  animation: border-flow 6s linear infinite;
+}
+
+/* Floating badges gentle bob */
+@keyframes bob {
+  0%, 100% { transform: translateY(0); }
+  50% { transform: translateY(-8px); }
+}
+.animate-bob { animation: bob 4s ease-in-out infinite; }
+
+/* Stagger entrance */
+@keyframes fade-up {
+  from { opacity: 0; transform: translateY(28px) scale(0.96); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+.animate-fade-up {
+  animation: fade-up 0.7s cubic-bezier(0.2, 0.8, 0.2, 1) forwards;
+  opacity: 0;
+}
+
+/* Spinning conic glow behind card */
+@keyframes conic-spin {
+  to { transform: rotate(360deg); }
+}
+.conic-spin { animation: conic-spin 8s linear infinite; }
