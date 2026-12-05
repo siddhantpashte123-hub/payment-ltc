@@ -173,33 +173,44 @@ export async function GET(request: Request) {
 
     if (ltcStale) {
       try {
-        const onchainBalance = await getAddressBalance(ltcAddress)
-        const txs = await getRecentTxs(ltcAddress)
+        // SPEED: fetch balance + recent tx list in ONE parallel round-trip
+        // instead of two serial SoChain calls.
+        const [onchainBalance, txs] = await Promise.all([
+          getAddressBalance(ltcAddress),
+          getRecentTxs(ltcAddress),
+        ])
 
+        // Dedupe against the DB first; collect only genuinely new txs.
+        const newTxs: typeof txs = []
         for (const tx of txs) {
           if (tx.value_received <= 0 || tx.confirmations <= 0) continue
+          const amount = tx.value_received
+          if (amount <= 0) continue
           const { data: existing } = await supabase
             .from('transactions')
             .select('id')
             .eq('tx_hash', tx.txid)
             .maybeSingle()
           if (existing) continue
-          const amount = tx.value_received
-          if (amount <= 0) continue
+          newTxs.push(tx)
+        }
 
-          let counterparty: string | null = null
-          try {
-            const detail = await getTxDetail(tx.txid)
-            counterparty = detail?.inputs?.[0]?.address ?? null
-          } catch {
-            // Non-fatal
-          }
+        // SPEED: fetch counterparty detail for ALL new txs in parallel
+        // (one batched round-trip) instead of one serial call per tx.
+        const details = await Promise.all(
+          newTxs.map((tx) => getTxDetail(tx.txid).catch(() => null))
+        )
+
+        for (let i = 0; i < newTxs.length; i++) {
+          const tx = newTxs[i]
+          const detail = details[i]
+          const counterparty = detail?.inputs?.[0]?.address ?? null
 
           await supabase.from('transactions').insert({
             wallet_id: user.id,
             coin: 'ltc',
             type: 'deposit',
-            amount_ltc: amount,
+            amount_ltc: tx.value_received,
             status: 'completed',
             counterparty_address: counterparty,
             tx_hash: tx.txid,
@@ -246,11 +257,14 @@ export async function GET(request: Request) {
 
     if (solStale && solAddress) {
       try {
-        const solOnchain = await getSolBalance(solAddress)
+        // SPEED: balance + tx list in one parallel round-trip.
+        const [solOnchain, solTxs] = await Promise.all([
+          getSolBalance(solAddress),
+          getSolTransactions(solAddress),
+        ])
         solBalance = solOnchain
 
         // Record confirmed SOL deposits not yet in history.
-        const solTxs = await getSolTransactions(solAddress)
         for (const tx of solTxs) {
           if (tx.type !== 'deposit' || tx.amount <= 0) continue
           const { data: existing } = await supabase
