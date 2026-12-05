@@ -79,11 +79,17 @@ function DepositPageInner() {
       if (!res.ok) return
       const payload = await res.json()
       if (payload.confirmed && receipt) {
+        // Show the ACTUAL on-chain amount received (may differ from the
+        // entered amount if the provider deducted a fee).
+        const received =
+          typeof payload.receivedAmount === 'number'
+            ? payload.receivedAmount
+            : receipt.amount
         setConfirmed(true)
         pushNotification({
           type: 'deposit',
           title: `${unit} deposit received`,
-          message: `${receipt.amount.toFixed(8)} ${unit} credited to your wallet`,
+          message: `${received.toFixed(8)} ${unit} credited to your wallet`,
         })
       }
     } catch {
